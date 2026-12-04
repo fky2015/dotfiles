@@ -7,3 +7,10 @@
 {{ printf "%s\n" `require("plugins.rex-next-attention").setup()` }}
 {{- end -}}
 {{- .chezmoi.stdin -}}
+{{- /* Keep Cmd+/ available to other applications on the Mac. */ -}}
+{{- if and (eq .chezmoi.os "darwin") (not (regexMatch `(?m)^[ \t]*rex\.unbind\("cmd\+/"\)[ \t]*\r?$` .chezmoi.stdin)) -}}
+{{- if and .chezmoi.stdin (not (hasSuffix "\n" .chezmoi.stdin)) -}}
+{{ printf "\n" }}
+{{- end -}}
+{{ printf "%s\n" `rex.unbind("cmd+/")` }}
+{{- end -}}
