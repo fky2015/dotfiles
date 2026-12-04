@@ -1,4 +1,5 @@
 return {
+  { "azabiong/vim-highlighter" },
   {
     "max397574/better-escape.nvim",
     config = function()
