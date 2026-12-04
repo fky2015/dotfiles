@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+
+command='"$HOME/.config/rex/traex-session-start"'
+jq --indent 2 --slurp --arg command "$command" '
+  (if length == 0 then {version: 1, hooks: {}}
+   elif length == 1 and (.[0] | type) == "object" then .[0]
+   else error("expected one hooks.json object") end)
+  | .hooks.SessionStart |= (
+      (. // [])
+      | if any(.[]; any(.hooks[]?; .type == "command" and .command == $command)) then .
+        else . + [{hooks: [{type: "command", command: $command, timeout: 2}]}] end
+    )
+'

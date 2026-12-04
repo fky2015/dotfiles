@@ -1,0 +1,95 @@
+#!/bin/bash
+# Keep Bash as the OSC 7577 owner while TRAE CLI owns the interactive TTY.
+set -u
+
+usage() {
+  printf 'Usage: %s [SESSION_UUID]\n' "$0" >&2
+  exit 2
+}
+
+is_uuid() {
+  [[ $1 =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]
+}
+
+if [[ $# -gt 1 ]] || { [[ $# -eq 1 ]] && ! is_uuid "$1"; }; then
+  usage
+fi
+initial_session=${1-}
+script="$HOME/.local/bin/traex-resume"
+
+# On Linux, a shebang launch can leave the script name in /proc/<pid>/comm.
+# Re-exec Bash explicitly so the reporting process matches the Rex rule.
+if [[ ${TRAEX_REX_BASH_PID-} != "$$" ]]; then
+  export TRAEX_REX_BASH_PID=$$
+  exec /bin/bash "$script" "$@"
+fi
+unset TRAEX_REX_BASH_PID
+
+token=${OSC7577_TOKEN-}
+unset OSC7577_TOKEN TRAEX_REX_RESUME_FIFO
+
+export PATH="$HOME/.local/bin:$PATH"
+if command -v traex >/dev/null 2>&1; then
+  cli=$(command -v traex)
+elif command -v traecli >/dev/null 2>&1; then
+  cli=$(command -v traecli)
+else
+  printf 'TraeX is unavailable on this machine.\n' >&2
+  exit 127
+fi
+
+if [[ $# -eq 1 ]]; then
+  set -- resume "$initial_session"
+fi
+
+if [[ -z $token || ! -t 0 || ! -t 1 ]]; then
+  exec "$cli" "$@"
+fi
+
+workdir=$(pwd -P)
+
+encode() {
+  printf '%s' "$1" | base64 | tr -d '\n'
+}
+
+report() {
+  local id=$1 body mac
+  body="pid=$$:time=$(date +%s):argv=$encoded_prefix,$(encode "$id"):cwd=$encoded_cwd"
+  mac=$(printf '%s:%s' "$body" "$token" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -c1-64)
+  [[ $mac =~ ^[a-f0-9]{64}$ ]] || return 1
+  printf '\033]7577;%s:mac=%s\033\\' "$body" "$mac" >&4
+}
+
+run_directory=$(mktemp -d "${TMPDIR:-/tmp}/traex-rex-resume.XXXXXXXX") || exec "$cli" "$@"
+watcher=
+cleanup() {
+  if [[ -n $watcher ]]; then
+    kill "$watcher" 2>/dev/null || true
+    wait "$watcher" 2>/dev/null || true
+  fi
+  rm -f -- "$run_directory/session"
+  rmdir -- "$run_directory" 2>/dev/null || true
+}
+trap cleanup EXIT
+
+fifo="$run_directory/session"
+if mkfifo -m 600 "$fifo" && { exec 3<> "$fifo" 4>/dev/tty; } 2>/dev/null; then
+  encoded_prefix="$(encode /bin/bash),$(encode "$script")"
+  encoded_cwd=$(encode "$workdir")
+  if [[ -n $initial_session ]]; then
+    report "$initial_session" || true
+  fi
+  (
+    last=$initial_session
+    while IFS= read -r id <&3; do
+      if is_uuid "$id" && [[ $id != "$last" ]] && report "$id"; then
+        last=$id
+      fi
+    done
+  ) &
+  watcher=$!
+  export TRAEX_REX_RESUME_FIFO="$fifo"
+fi
+unset token
+"$cli" "$@" 3>&- 4>&-
+exit "$?"

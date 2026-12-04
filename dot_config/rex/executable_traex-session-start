@@ -1,0 +1,27 @@
+#!/bin/sh
+# Ignore sessions outside the launcher before starting Python or reading stdin.
+[ -n "${TRAEX_REX_RESUME_FIFO-}" ] || exit 0
+exec python3 -c '
+import json
+import os
+import re
+import stat
+import sys
+
+try:
+    payload = json.load(sys.stdin)
+    session = payload.get("session_id")
+    if payload.get("hook_event_name") != "SessionStart" or not isinstance(session, str):
+        sys.exit(0)
+    if not re.fullmatch(r"[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}", session):
+        sys.exit(0)
+    fd = os.open(os.environ["TRAEX_REX_RESUME_FIFO"], os.O_WRONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+    try:
+        info = os.fstat(fd)
+        if stat.S_ISFIFO(info.st_mode) and info.st_uid == os.getuid():
+            os.write(fd, (session + "\n").encode("ascii"))
+    finally:
+        os.close(fd)
+except (AttributeError, OSError, ValueError):
+    pass
+'
