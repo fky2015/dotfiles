@@ -31,6 +31,7 @@ function M.setup()
       "default_layout " .. vim.json.encode(result.cmd[3]),
       'default_mode "locked"',
       'host_notification_protocol "osc9"',
+      'attention { startup_card "never"; }',
       "session_serialization false",
       "show_startup_tips false",
       "show_release_notes false",
