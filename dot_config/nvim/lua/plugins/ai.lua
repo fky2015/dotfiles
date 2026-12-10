@@ -92,7 +92,7 @@ Do the task right now.]],
       {
         "<C-\\>",
         function()
-          require("config.sidekick-zellij").toggle("traex")
+          require("config.sidekick-zellij").toggle("claude")
         end,
         desc = "Sidekick cli toggle (current directory)",
       },
