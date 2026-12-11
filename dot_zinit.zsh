@@ -29,19 +29,32 @@ zi_program() {
 	zi0a as'program' "$@"
 }
 
-# 快速目录跳转
-zinit ice lucid wait='1' depth='1'
+# Load z.lua on the first directory change, command or completion.
+zinit ice lucid depth='1' trigger-load'_zsh_load_zlua'
 zinit light skywind3000/z.lua
 
+autoload -Uz add-zsh-hook
+_zsh_zlua_first_use() {
+  _zsh_load_zlua || return
+  zicdreplay
+  add-zsh-hook -d chpwd _zsh_zlua_first_use
+  _zlua_precmd
+}
+add-zsh-hook chpwd _zsh_zlua_first_use
+_zlua() { _zsh_zlua_first_use || return; _zlua "$@" }
+_zsh_zlua_complete() { _zsh_zlua_first_use || return; _zlua_zsh_fzf_complete "$@" }
+alias z='_zlua' zz='z -i' zc='z -c' zf='z -I' zb='z -b'
+alias zbi='z -b -i' zbf='z -b -I' zh='z -I -t .' zzc='zz -c'
+
 # Load highlighting after other wait=0 plugins, initializing completions once.
-zinit ice lucid wait='0c' atinit='zicompinit; zicdreplay'
+zinit ice lucid wait='0c' atinit='zicompinit; zicdreplay; (( $+parameters[ZLUA_SCRIPT] )) || compdef _zsh_zlua_complete _zlua z'
 zinit light zdharma-continuum/fast-syntax-highlighting
 
 zinit ice lucid depth='1' wait='0'
 zinit load MichaelAquilina/zsh-you-should-use
 
 # 自动建议
-zinit ice lucid wait="0"
+zinit ice lucid wait="0" atload='_zsh_autosuggest_start'
 zinit light zsh-users/zsh-autosuggestions
 
 # 补全
@@ -80,9 +93,40 @@ forgit_diff=gdi
 forgit_log=glgi
 forgit_checkout_commit=gcoi
 
-zinit wait="0" lucid light-mode for \
-    hlissner/zsh-autopair \
-    wfxr/forgit 
+# A first paired character loads autopair and still inserts that character.
+zinit ice lucid trigger-load'autopair-init'
+zinit light hlissner/zsh-autopair
+_zsh_autopair_first_key() {
+  autopair-init || return
+  _zsh_autosuggest_start
+  zle autopair-insert
+}
+zle -N _zsh_autopair_first_key
+for _zsh_pair_key in '(' '[' '{' '"' "'" '`'; do
+  bindkey "$_zsh_pair_key" _zsh_autopair_first_key
+done
+unset _zsh_pair_key
+
+# Keep the shortcuts available while deferring forgit until its first command.
+zinit ice lucid trigger-load'_zsh_load_forgit'
+zinit light wfxr/forgit
+() {
+  local name target
+  for name target in \
+    gai forgit::add gdi forgit::diff glgi forgit::log \
+    gcoi forgit::checkout::commit grh forgit::reset::head gi forgit::ignore \
+    gcf forgit::checkout::file gcb forgit::checkout::branch gct forgit::checkout::tag \
+    gbd forgit::branch::delete grc forgit::revert::commit gclean forgit::clean \
+    gss forgit::stash::show gsp forgit::stash::push gcp forgit::cherry::pick::from::branch \
+    grb forgit::rebase gfu forgit::fixup gbl forgit::blame; do
+    alias "$name=$target"
+    functions[$target]="_zsh_load_forgit || return; $target \"\$@\""
+  done
+  for target in forgit::cherry::pick forgit::ignore::update forgit::ignore::get \
+    forgit::ignore::list forgit::ignore::clean; do
+    functions[$target]="_zsh_load_forgit || return; $target \"\$@\""
+  done
+}
 
 zinit wait'1' lucid for \
   atload'zicdreplay' \
@@ -126,4 +170,6 @@ zinit as"null" wait"1" lucid for \
 # 加载 pure 主题
 # zinit light romkatv/powerlevel10k
 
+# Limit prompt initialization and refreshes to the sections used daily.
+SPACESHIP_PROMPT_ORDER=(dir git exec_time async line_sep jobs exit_code char)
 zinit light spaceship-prompt/spaceship-prompt
